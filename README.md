@@ -57,17 +57,22 @@ macOS / Linux:
 
 Bash
 ./gradlew installDebug
-📱 Step-by-Step Usage Guide
-Grant Permissions: Open Move2Wake on your phone and allow Camera and Notifications permissions when prompted.
+####📱 Step-by-Step Usage Guide
+###Grant Permissions: Open Move2Wake on your phone and allow Camera and Notifications permissions when prompted.
 
-Set Your Alarm: Tap the alarm time card on the home screen, pick your wake-up time, and toggle the switch ON.
+###Set Your Alarm: Tap the alarm time card on the home screen, pick your wake-up time, and toggle the switch ON.
 
 Test Immediately (Optional): Tap 🔔 Test Real Alarm (Rings in 5s) to trigger the alarm right away.
 
-Silence the Alarm:
+###Silence the Alarm:
 
 When the alarm rings, prop your phone upright 5–7 feet away so the front camera captures your full body from head to ankles.
 
 Perform 10 full jumping jacks (hands overhead with feet apart, then hands down with feet together).
 
 Once the counter reaches 10 / 10, the alarm sound and vibration automatically stop.
+
+###Proofs that runs to my phone
+
+https://drive.google.com/drive/folders/1YFYsOmEDC7TQpX9s2QsG_cbN2rgI73ou?usp=drive_link
+
