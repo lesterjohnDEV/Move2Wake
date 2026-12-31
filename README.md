@@ -1,4 +1,11 @@
 # Move2Wake#
+Group Members:
+Gepitulan LesterJohn
+Borgy Gemao 
+Asnor Wahab
+Prince Paul Reymond Caparida
+Guelitone Wayne Mocorro
+Prinze June Rey Tingson
 
 **Move2Wake** is an Android alarm clock application built with Kotlin, Jetpack Compose, CameraX, and Google MediaPipe Pose Landmarker. Unlike standard alarms that can be snoozed or dismissed from bed, Move2Wake keeps ringing loudly until you get up and complete **10 physical jumping jacks** in front of your phone's camera.
 
