@@ -1,8 +1,6 @@
 package com.move2wake.app
 
 import android.Manifest
-import android.app.AlarmManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -28,10 +26,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +45,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.move2wake.app.data.AlarmSettings
+import com.move2wake.app.data.AppDatabase
+import com.move2wake.app.data.ItemType
+import com.move2wake.app.reminders.ReminderScheduler
+import com.move2wake.app.ui.ClassScheduleScreen
+import com.move2wake.app.ui.PlannerScreen
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
@@ -119,11 +128,37 @@ fun Move2WakeApp(
     onAlarmDismissed: () -> Unit
 ) {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("move2wake_prefs", Context.MODE_PRIVATE) }
+    val db = remember { AppDatabase.get(context) }
+    val savedAlarm = remember { db.getAlarm() }
 
-    var alarmHour by remember { mutableIntStateOf(prefs.getInt("hour", 7)) }
-    var alarmMinute by remember { mutableIntStateOf(prefs.getInt("minute", 0)) }
-    var isAlarmEnabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
+    var alarmHour by remember { mutableIntStateOf(savedAlarm.hour) }
+    var alarmMinute by remember { mutableIntStateOf(savedAlarm.minute) }
+    var isAlarmEnabled by remember { mutableStateOf(savedAlarm.enabled) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+
+    // Each time the app comes to the front: reload the alarm and re-arm reminders
+    // (Android removes them if the app was force-stopped).
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isAlarmEnabled = db.getAlarm().enabled
+                ReminderScheduler.rescheduleAll(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun setAlarm(hour: Int, minute: Int) {
+        alarmHour = hour
+        alarmMinute = minute
+        isAlarmEnabled = true
+        db.saveAlarm(AlarmSettings(hour, minute, true))
+        val triggerAt = AlarmScheduler.schedule(context, hour, minute)
+        val formatted = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(triggerAt))
+        Toast.makeText(context, "Alarm set for $formatted", Toast.LENGTH_SHORT).show()
+    }
 
     var currentScreen by remember {
         mutableStateOf(if (isAlarmRinging) "challenge" else "home")
@@ -156,40 +191,54 @@ fun Move2WakeApp(
         color = MaterialTheme.colorScheme.background
     ) {
         when (currentScreen) {
-            "home" -> EnhancedHomeScreen(
-                alarmHour = alarmHour,
-                alarmMinute = alarmMinute,
-                isAlarmEnabled = isAlarmEnabled,
-                onTimeSelected = { hour, minute ->
-                    alarmHour = hour
-                    alarmMinute = minute
-                    isAlarmEnabled = true
-                    prefs.edit()
-                        .putInt("hour", hour)
-                        .putInt("minute", minute)
-                        .putBoolean("enabled", true)
-                        .apply()
-                    scheduleExactAlarm(context, hour, minute)
-                },
-                onToggleAlarm = { enabled ->
-                    isAlarmEnabled = enabled
-                    prefs.edit().putBoolean("enabled", enabled).apply()
-                    if (enabled) {
-                        scheduleExactAlarm(context, alarmHour, alarmMinute)
-                    } else {
-                        cancelAlarm(context)
-                        Toast.makeText(context, "Alarm turned off", Toast.LENGTH_SHORT).show()
+            "home" -> Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                bottomBar = {
+                    NavigationBar {
+                        listOf("⏰" to "Alarm", "📚" to "Classes", "✅" to "Tasks", "📅" to "Events")
+                            .forEachIndexed { index, (icon, label) ->
+                                NavigationBarItem(
+                                    selected = selectedTab == index,
+                                    onClick = { selectedTab = index },
+                                    icon = { Text(icon, fontSize = 20.sp) },
+                                    label = { Text(label) }
+                                )
+                            }
                     }
-                },
-                onTestAlarmNow = {
-                    Toast.makeText(context, "Alarm will ring in 5 seconds!", Toast.LENGTH_SHORT).show()
-                    scheduleTestAlarmInSeconds(context, 5)
-                },
-                onPracticeChallenge = {
-                    completedReps = 0
-                    currentScreen = "challenge"
                 }
-            )
+            ) { innerPadding ->
+                Box(Modifier.fillMaxSize().padding(innerPadding)) {
+                    when (selectedTab) {
+                        0 -> EnhancedHomeScreen(
+                            alarmHour = alarmHour,
+                            alarmMinute = alarmMinute,
+                            isAlarmEnabled = isAlarmEnabled,
+                            onTimeSelected = { hour, minute -> setAlarm(hour, minute) },
+                            onToggleAlarm = { enabled ->
+                                if (enabled) {
+                                    setAlarm(alarmHour, alarmMinute)
+                                } else {
+                                    isAlarmEnabled = false
+                                    db.saveAlarm(AlarmSettings(alarmHour, alarmMinute, false))
+                                    AlarmScheduler.cancel(context)
+                                    Toast.makeText(context, "Alarm turned off", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onTestAlarmNow = {
+                                Toast.makeText(context, "Alarm will ring in 5 seconds!", Toast.LENGTH_SHORT).show()
+                                AlarmScheduler.scheduleTest(context, 5)
+                            },
+                            onPracticeChallenge = {
+                                completedReps = 0
+                                currentScreen = "challenge"
+                            }
+                        )
+                        1 -> ClassScheduleScreen()
+                        2 -> PlannerScreen(ItemType.TASK)
+                        else -> PlannerScreen(ItemType.EVENT)
+                    }
+                }
+            }
 
             "challenge" -> {
                 val ringingNow = isAlarmRinging || AlarmService.isRinging
@@ -210,8 +259,7 @@ fun Move2WakeApp(
                         completedReps++
                         if (completedReps >= TARGET_REPS) {
                             AlarmService.stopAlarm(context)
-                            isAlarmEnabled = false
-                            prefs.edit().putBoolean("enabled", false).apply()
+                            isAlarmEnabled = db.getAlarm().enabled
                             onAlarmDismissed()
                             currentScreen = "success"
                         }
@@ -275,9 +323,10 @@ fun EnhancedHomeScreen(
                     colors = listOf(Color(0xFF0B0F17), Color(0xFF131B2E))
                 )
             )
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
+        verticalArrangement = Arrangement.spacedBy(32.dp)
     ) {
         // Header + Live Clock
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -716,57 +765,4 @@ fun SuccessScreen(onHome: () -> Unit) {
             Text("Back to Alarm Clock", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
     }
-}
-
-fun scheduleExactAlarm(context: Context, hour: Int, minute: Int) {
-    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-    val intent = Intent(context, AlarmReceiver::class.java)
-    val pendingIntent = PendingIntent.getBroadcast(
-        context,
-        100,
-        intent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-
-    val calendar = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, hour)
-        set(Calendar.MINUTE, minute)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-        if (timeInMillis <= System.currentTimeMillis()) {
-            add(Calendar.DAY_OF_YEAR, 1)
-        }
-    }
-
-    val alarmClockInfo = AlarmManager.AlarmClockInfo(calendar.timeInMillis, pendingIntent)
-    alarmManager.setAlarmClock(alarmClockInfo, pendingIntent)
-
-    val formatted = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(calendar.time)
-    Toast.makeText(context, "Alarm set for $formatted", Toast.LENGTH_SHORT).show()
-}
-
-fun scheduleTestAlarmInSeconds(context: Context, seconds: Int) {
-    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-    val intent = Intent(context, AlarmReceiver::class.java)
-    val pendingIntent = PendingIntent.getBroadcast(
-        context,
-        101,
-        intent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-    val triggerAt = System.currentTimeMillis() + (seconds * 1000L)
-    val alarmClockInfo = AlarmManager.AlarmClockInfo(triggerAt, pendingIntent)
-    alarmManager.setAlarmClock(alarmClockInfo, pendingIntent)
-}
-
-fun cancelAlarm(context: Context) {
-    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-    val intent = Intent(context, AlarmReceiver::class.java)
-    val pendingIntent = PendingIntent.getBroadcast(
-        context,
-        100,
-        intent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-    alarmManager.cancel(pendingIntent)
 }

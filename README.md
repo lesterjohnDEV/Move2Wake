@@ -12,6 +12,11 @@
 * **10 Jumping Jacks Verification:** Tracks both **UP** (wrists above shoulders + ankles wider than shoulders) and **DOWN** (wrists below hips + ankles together) transitions before silencing the alarm.
 * **Quick Test & Practice Modes:** Includes a 5-second test alarm trigger and a silent camera practice mode.
 
+* **Class Schedule:** Weekly classes with subject, room and instructor, with a notification 15 minutes before each one.
+* **Tasks & Events:** One-time tasks (with a done checkbox) and events, with the same 15-minute reminder.
+* **Local Database:** SQLite (`move2wake.db`) stores the alarm, classes, tasks and events on the phone.
+* **Survives Reboots:** The alarm and reminders are restored after a restart, app update or clock change.
+
 ---
 
 ## 🛠️ Tech Stack
